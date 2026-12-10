@@ -178,13 +178,63 @@ EOF
 # ~/.local/share/serverjack sitting next to a legacy install still quietly
 # running on the same port. Check for it, and for the target port simply
 # being busy by anything at all, before writing a single byte.
+is_legacy_ttyd_unit() {  # $1 = unit file path
+  [[ -f $1 && -r $1 ]] && grep -qE 'tmux-attach\.sh|tmux-web' "$1"
+}
+
+# The guided setup this bootstrap hands off to (bin/serverjack-setup's
+# check_platform()) refuses anything but these, and used to be the first to
+# say so -- after a release had already been downloaded, staged and recorded
+# as "installing" on a machine that could never finish. Same list, same exit
+# code and the same way out, before a single byte is fetched. KEEP IN STEP
+# with check_platform(). /etc/os-release is parsed, not sourced.
+check_platform_early() {
+  local id="" ver="" line arch
+  if [[ -r /etc/os-release ]]; then
+    while IFS= read -r line; do
+      case "$line" in
+        ID=*)         id=${line#ID=};         id=${id//[\"\']/} ;;
+        VERSION_ID=*) ver=${line#VERSION_ID=}; ver=${ver//[\"\']/} ;;
+      esac
+    done < /etc/os-release
+  fi
+  arch=$(uname -m)
+  local why=""
+  case "$arch" in
+    x86_64|aarch64) ;;
+    *) why="Unsupported architecture: $arch." ;;
+  esac
+  if [[ -z $why ]]; then
+    case "$id-$ver" in
+      debian-12|debian-13|ubuntu-22.04|ubuntu-24.04) ;;
+      *) why="Unsupported distribution: ${id:-unknown} ${ver:-unknown}." ;;
+    esac
+  fi
+  [[ -z $why ]] && return 0
+  cat >&2 <<EOF
+$why
+
+The guided setup supports Debian 12/13 and Ubuntu 22.04/24.04 on x86_64 or
+aarch64. This machine isn't one of those, so use the manual path instead:
+
+  git clone https://github.com/jackgillette006/serverjack
+  bash serverjack/install.sh
+
+See the README's "Install (no sudo)" section for what install.sh's flags do.
+Nothing was downloaded or changed.
+EOF
+  exit 2
+}
+
 check_legacy_and_port_clash() {  # $@ = the raw arguments this bootstrap was called with
   local unit_dir="$HOME/.config/systemd/user"
   local -a found=()
   [[ -f "$unit_dir/tmux-web.service" ]] && found+=("user unit $unit_dir/tmux-web.service")
-  [[ -f "$unit_dir/ttyd.service" ]] && found+=("user unit $unit_dir/ttyd.service")
+  # "ttyd.service" alone is a name anyone's own ttyd unit can have: it only
+  # counts as the predecessor's when it runs that project's attach script.
+  is_legacy_ttyd_unit "$unit_dir/ttyd.service" && found+=("user unit $unit_dir/ttyd.service")
   [[ -f /etc/systemd/system/tmux-web.service ]] && found+=("system unit /etc/systemd/system/tmux-web.service")
-  [[ -f /etc/systemd/system/ttyd.service ]] && found+=("system unit /etc/systemd/system/ttyd.service")
+  is_legacy_ttyd_unit /etc/systemd/system/ttyd.service && found+=("system unit /etc/systemd/system/ttyd.service")
   if (( ${#found[@]} )); then
     {
       echo "Found what looks like a legacy tmux-web/ttyd install (this project's"
@@ -397,10 +447,15 @@ validate_install_args() {
   while (( $# )); do
     case "$1" in
       --no-serve|--unix|--tcp) ;;
-      --port|--https-port|--title) shift ;;
+      --port|--https-port|--title)
+        # Without this a trailing value-less flag made the loop's own `shift`
+        # fail under `set -e`: exit 1 with no message at all.
+        (( $# >= 2 )) || { echo "$1 needs a value" >&2; usage 2; }
+        shift ;;
       --port=*|--https-port=*|--title=*) ;;
       --ttyd-port)
         echo "note: --ttyd-port is no longer needed (ttyd is behind serverjack now) -- ignored" >&2
+        (( $# >= 2 )) || return 0
         shift ;;
       --ttyd-port=*)
         echo "note: --ttyd-port is no longer needed (ttyd is behind serverjack now) -- ignored" >&2 ;;
@@ -516,6 +571,7 @@ main() {
   # own comment for why this ordering is the whole point.
   validate_install_args ${install_args[@]+"${install_args[@]}"}
 
+  check_platform_early
   check_prerequisite_floor
 
   refuse_root

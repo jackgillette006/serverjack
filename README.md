@@ -7,7 +7,7 @@ Your coding agents, from your phone. Lightweight, private, self-hosted.
 [![CI](https://github.com/jackgillette006/serverjack/actions/workflows/ci.yml/badge.svg)](https://github.com/jackgillette006/serverjack/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/jackgillette006/serverjack)](https://github.com/jackgillette006/serverjack/releases)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+[![Python 3.9+](https://img.shields.io/badge/python-3.9%2B-blue.svg)](https://www.python.org/)
 
 [Contributing](CONTRIBUTING.md) · [Security policy](SECURITY.md) · [FAQ](docs/FAQ.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
 
@@ -642,7 +642,7 @@ authenticates:
 - **`tailscale serve`** (what `install.sh` sets up): only devices on your
   tailnet, subject to your ACLs. Never `tailscale funnel` it.
 - Or a reverse proxy with real auth in front (VPN-only, mTLS, SSO). See
-  `examples/nginx.conf`.
+  [`examples/nginx.conf`](examples/nginx.conf).
 
 See the [FAQ](docs/FAQ.md) for why Tailscale rather than a password, and
 whether serverjack phones home (no).
@@ -701,7 +701,7 @@ you list in `SERVERJACK_TRUST_IDENTITY_UIDS`. For every other allowed peer —
 your own account, a proxy uid from `SERVERJACK_TRUST_UIDS` — the header is
 treated as absent, because such a peer could simply have written it. Only add a
 uid to `SERVERJACK_TRUST_IDENTITY_UIDS` for a proxy that authenticates the user
-itself *and* strips any copy the client sent; `examples/nginx.conf` shows both
+itself *and* strips any copy the client sent; [`examples/nginx.conf`](examples/nginx.conf) shows both
 halves.
 
 **Only known `Host:` values are answered.** A domain someone else controls can
@@ -1274,12 +1274,15 @@ the middle, since serverjack serves the terminal itself — and reads the tmux
 pane from the host to prove keystrokes arrived. Before any browser starts it
 runs the unit tests (`python3 tests/test_unit.py`, the pure functions) and
 `tests/attach_restore.py` (what `tmux-attach.sh` changes on a session and
-puts back). It then starts four instances on scratch ports — an ordinary
-one, one with `SERVERJACK_ALLOW` set, one with an `autostart.json`, and one
-`tests/restartable.sh` can restart on request — each with its own scratch
-runtime dir (and so its own `ttyd.sock`) and a private tmux server, so
-docker is the only thing that has to be installed and a real install is
-never touched.
+puts back). It then starts five instances on scratch ports — an ordinary
+one, one with `SERVERJACK_ALLOW` set, one with a `TTYD_EXTRA_ARGS` theme of
+its own, one with an `autostart.json`, and one `tests/restartable.sh` can
+restart on request — each with its own scratch runtime dir (and so its own
+`ttyd.sock`) and a private tmux server, so a real install is never touched.
+The instances run on the host: besides docker (which supplies the browsers)
+the run needs `tmux`, `python3`, `curl` and a `ttyd` on `PATH`
+(`bash scripts/fetch-ttyd.sh ~/.local/bin/ttyd` installs the pinned one CI
+uses).
 
 The suites, one file each: `pwtest` (typing and the tab bar), `pwclip` (copy
 and paste), `pwmobile` and `pwinput` (the key row, scrolling, the clipboard
@@ -1350,7 +1353,7 @@ managed-install` or `bash tests/run.sh guided-install` runs just one.
   (`window-size latest`).
 - Emoji built from several code points -- the ones with a VS16 selector
   (❤️ ⚠️ ✔️), skin tones, ZWJ families -- are two cells wide to tmux (3.5a)
-  but one, or one per part, to ttyd's xterm.js (1.7.7). After a redraw
+  but one, or one per part, to the xterm.js in ttyd 1.7.7. After a redraw
   (reopening a session, switching tabs, a resize) the next character can
   overlap the emoji or the rest of the line sits a column off until it is
   rewritten. Plain emoji (✅ 😀) and bare ✔ ⚠ are fine. Neither tmux nor ttyd

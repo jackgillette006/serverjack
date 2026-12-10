@@ -7,6 +7,55 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+### Fixed
+
+- The machine's own tailnet address no longer answers `421 unknown Host`
+  until a restart after one request with an unrecognised `Host` arrived while
+  `tailscale` had no answer (a LAN probe, or a request during boot). The
+  lookup is retried, at most every 30 seconds, until it succeeds.
+- A `shortcuts.json` or `autostart.json` holding valid JSON that is not a
+  list (`null`, an object) is read as empty instead of failing every page
+  load, or silently ending autostart.
+- A `tmux` that is missing from the unit's `PATH` is reported as a failed
+  command instead of a traceback on every page.
+- A `tools.json` action without a `cmd` answers with an error on its card
+  instead of a server error.
+- `GET /api/dirs` with a NUL byte in the query answers with no results
+  instead of dropping the connection.
+- `uninstall.sh` no longer ends with a bare "removed." when it left a
+  `tailscale serve` mapping in place.
+- `serverjack-bootstrap.sh` with a flag that is missing its value
+  (`--port` last on the line) says so instead of exiting 1 in silence.
+- `examples/nginx.conf` loads as shipped: the `map` that defines
+  `$connection_upgrade` was commented out.
+- A `tmux` server or a `ttyd` that accepts a connection and then never
+  answers no longer holds a handler thread for good: tmux commands give up
+  after 20 seconds and the terminal handshake after 15, with the usual
+  "terminal is down" page.
+- Pressing a tool's Start while autostart is starting the same server no
+  longer creates a second one beside it.
+- `serverjack-bootstrap.sh` refuses an unsupported distribution or
+  architecture before downloading anything, instead of staging a release the
+  guided setup then turns away.
+- `serverjack-bootstrap.sh` no longer mistakes an unrelated
+  `ttyd.service` unit of your own for a legacy tmux-web install.
+- Docs: the README badge says Python 3.9+ (the real floor), and the test
+  instructions list what `tests/run.sh` needs on the host (tmux, ttyd).
+
+### Security
+
+- The cross-site check's fallback for browsers without `Sec-Fetch-Site` no
+  longer believes an `X-Forwarded-Host` the client supplied itself; it counts
+  only when it names a host this instance answers to. No current browser
+  could reach this path.
+- `SERVERJACK_TERM` is refused at startup when it equals, or is a parent of,
+  `/healthz` or `/api/status`, which answer without an identity check.
+- The guided installer's Tailscale download refuses a redirect off HTTPS, as
+  every other download already did.
+- Documented, and tested against a real `tailscale serve` (1.104.5), that a
+  `Tailscale-User-Login` sent by the client is replaced before it reaches
+  serverjack; `docs/MANUAL-TESTS.md` has the check.
+
 ## 1.6.0 - 2026-10-04
 
 This release is a full review of the UI on phones and desktops, from the

@@ -604,6 +604,13 @@ TERM_PREFIX = TERM_PATH.rstrip("/")           # "/term" -- what we strip
 if not TERM_PREFIX:
     raise SystemExit('serverjack: SERVERJACK_TERM cannot be "/" -- it would put '
                      'ttyd in front of the whole app. Use /term/ or another subpath.')
+# /healthz and /api/status answer without an identity check (OPEN_PATHS), by
+# path alone: a terminal mounted on one of them, or on a parent of one, would
+# be a terminal with no identity check.
+if any(_p == TERM_PREFIX or _p.startswith(TERM_PREFIX + "/")
+       for _p in ("/healthz", "/api/status")):
+    raise SystemExit("serverjack: SERVERJACK_TERM cannot be %s -- that path is "
+                     "serverjack's own. Use /term/ or another subpath." % TERM_PATH)
 
 
 # --- which Host headers we answer to (DNS rebinding) ------------------------
@@ -646,7 +653,9 @@ def _base_hosts():
 
 ALLOWED_HOSTS = _base_hosts()
 _hosts_lock = threading.Lock()
-_hosts_refreshed = False
+_hosts_refreshed = False        # True once the tailnet name has been learned
+_hosts_tried = 0.0              # time.monotonic() of the last lookup that found nothing
+HOSTS_RETRY_S = 30
 _tailnet = self_dns_name()
 if _tailnet:
     ALLOWED_HOSTS.add(_tailnet)
@@ -663,7 +672,7 @@ def _hostname_of(header):
 
 
 def host_allowed(header):
-    global _hosts_refreshed
+    global _hosts_refreshed, _hosts_tried
     name = _hostname_of(header)
     if not name:
         return False                       # HTTP/1.1 requires a Host
@@ -672,11 +681,22 @@ def host_allowed(header):
     with _hosts_lock:
         if _hosts_refreshed:
             return name in ALLOWED_HOSTS   # another thread may have added it
-        _hosts_refreshed = True
+        # A lookup that finds nothing must not be the last one: the refresh
+        # used to be spent by the first unknown Host of any kind (a LAN probe,
+        # or a tailnet request while tailscaled was still starting), after
+        # which the machine's own tailnet name answered 421 until a restart.
+        # Retried at most every HOSTS_RETRY_S, so an unknown Host cannot be
+        # used to spawn a `tailscale status` per request.
+        now = time.monotonic()
+        if _hosts_tried and now - _hosts_tried < HOSTS_RETRY_S:
+            return False
         found = self_dns_name()
         if found:
+            _hosts_refreshed = True
             ALLOWED_HOSTS.add(found)
             ALLOWED_HOSTS.add(found.split(".")[0])
+        else:
+            _hosts_tried = now
     return name in ALLOWED_HOSTS
 
 
@@ -1144,6 +1164,9 @@ def _tmux_arg(a):
     return a[:-1] + "\\;" if a.endswith(";") and a != ";" else a
 
 
+TMUX_TIMEOUT_S = 20      # no tmux command serverjack runs takes more than a moment
+
+
 def tmux(*args, check=False):
     if any(isinstance(a, str) and "\0" in a for a in args):
         # No session name or path holds a NUL byte, and subprocess raises on
@@ -1152,10 +1175,26 @@ def tmux(*args, check=False):
         if check:
             r.check_returncode()
         return r
-    return subprocess.run(
-        ["tmux", *map(_tmux_arg, args)], capture_output=True, text=True, check=check,
-        env={**os.environ, "PATH": PATH_ENV},
-    )
+    try:
+        return subprocess.run(
+            ["tmux", *map(_tmux_arg, args)], capture_output=True, text=True, check=check,
+            env={**os.environ, "PATH": PATH_ENV}, timeout=TMUX_TIMEOUT_S,
+        )
+    except subprocess.TimeoutExpired:
+        # A wedged tmux server: without a limit every poll of every open page
+        # (/api/sessions, /api/scroll) parked one more handler thread on it.
+        r = subprocess.CompletedProcess(["tmux", *args], 124, "", "tmux: no answer in %ds" % TMUX_TIMEOUT_S)
+        if check:
+            r.check_returncode()
+        return r
+    except OSError as e:
+        # tmux missing or not executable on the unit's PATH: every caller
+        # already handles "tmux said no", and a traceback on each page load
+        # (with /healthz still answering ok) helped nobody.
+        r = subprocess.CompletedProcess(["tmux", *args], 127, "", "tmux: " + str(e))
+        if check:
+            r.check_returncode()
+        return r
 
 
 def sessions():
@@ -1201,6 +1240,7 @@ def windows(name):
     return out
 
 
+_scroll_lock = threading.Lock()
 _SCROLL_ACC = {}      # session -> rows not yet turned into a page (alternate-screen panes)
 
 # A pane option marking copy mode that serverjack itself entered (a swipe or a
@@ -1276,10 +1316,11 @@ def scroll_session(name, lines):
         if len(parts) == 3 and parts[1].isdigit():
             alt, height, in_mode = parts[0], max(int(parts[1]), 4), parts[2]
     if alt == "1":
-        acc = _SCROLL_ACC.get(name, 0) + n
         page = max(height // 2, 2)
-        pages = int(acc / page)              # truncates toward zero
-        _SCROLL_ACC[name] = acc - pages * page
+        with _scroll_lock:                   # two pages can scroll one session
+            acc = _SCROLL_ACC.get(name, 0) + n
+            pages = int(acc / page)          # truncates toward zero
+            _SCROLL_ACC[name] = acc - pages * page
         if pages:
             tmux("send-keys", "-t", f"={name}:", "-N", str(abs(pages)), "PageUp" if pages > 0 else "PageDown")
         return False
@@ -1461,6 +1502,14 @@ def start_server(tool, cwd):
     server, one in this same directory -- is left alone and reported with
     error "already running"; one that exited into its shell is replaced.
     Shared by the card's Start button and autostart."""
+    with _start_server_lock:
+        return _start_server(tool, cwd)
+
+
+_start_server_lock = threading.Lock()   # check-then-create: autostart and a card's Start can meet
+
+
+def _start_server(tool, cwd):
     server = tool.get("server") or {}
     insts = server_instances(tool, server_panes())
     if server.get("per_dir"):
@@ -1869,6 +1918,8 @@ def load_shortcuts():
     try:
         with open(SHORTCUTS_FILE) as f:
             data = json.load(f)
+        if not isinstance(data, list):      # valid JSON, wrong shape: `null`, {...}
+            return []
         items = [x for x in data if isinstance(x, dict) and x.get("id") and x.get("cmd")]
     except (OSError, ValueError):
         return []
@@ -2003,6 +2054,8 @@ def load_autostart():
     try:
         with open(AUTOSTART_FILE) as f:
             data = json.load(f)
+        if not isinstance(data, list):
+            return []
         return [x for x in data if isinstance(x, dict) and x.get("tool")
                 and x.get("kind") in ("server", "daemon")]
     except (OSError, ValueError):
@@ -2317,7 +2370,7 @@ def _dir_search_path(q):
             out.append(e.path)
             if len(out) >= 15:
                 break
-    except OSError:
+    except (OSError, ValueError):       # ValueError: an embedded NUL (?q=%00/)
         return [], False
     return out, False
 
@@ -7512,9 +7565,11 @@ class Handler(BaseHTTPRequestHandler):
         """A connection to ttyd, or None (with a 502 already sent)."""
         try:
             up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            up.settimeout(10)
+            # Kept through the handshake (proxy_term() lifts it once ttyd has
+            # answered): a ttyd that accepts and then says nothing used to
+            # hold this thread, and the browser's frame, for good.
+            up.settimeout(15)
             up.connect(TTYD_SOCK)
-            up.settimeout(None)       # a terminal is idle for hours on purpose
             return up
         except OSError as e:
             self.log_message("ttyd unreachable at %s: %s", TTYD_SOCK, e)
@@ -7553,6 +7608,7 @@ class Handler(BaseHTTPRequestHandler):
             up.close()
             self.close_connection = True
             return self.send_html(render_term_down(e), 502)
+        up.settimeout(None)            # a terminal is idle for hours on purpose
         self.close_connection = True   # we speak to the socket directly now
         if head and not upgrade:
             # ttyd sends no framing policy of its own, so any site could frame
@@ -7644,8 +7700,17 @@ class Handler(BaseHTTPRequestHandler):
             return sfs in ("same-origin", "none")
         origin = self.headers.get("Origin")       # older browsers: compare hosts
         if origin:
-            host = self.headers.get("X-Forwarded-Host") or self.headers.get("Host", "")
-            return urlparse(origin).netloc.lower() == host.lower()
+            # Against Host, which gate() has already checked. A proxy that
+            # rewrites Host says where the page really lives in
+            # X-Forwarded-Host -- but the client can send that header too, so
+            # it only counts when it names a host this instance answers to.
+            # (It used to be believed as sent: a request carrying its own
+            # Origin AND a matching X-Forwarded-Host passed.)
+            want = urlparse(origin).netloc.lower()
+            if want == self.headers.get("Host", "").lower():
+                return True
+            fwd = (self.headers.get("X-Forwarded-Host") or "").lower()
+            return bool(fwd) and want == fwd and host_allowed(fwd)
         # Neither header: not a browser we recognise. Every current one sends
         # Sec-Fetch-Site, and every one since ~2016 sends Origin on a
         # form POST, so refuse rather than assume. A script driving this on
@@ -8003,9 +8068,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/tools/action":
             actions = t.get("actions") or []
             try:
-                a = actions[int(f.get("i", ""))]
+                i = int(f.get("i", ""))
+                if i < 0:                   # actions[-1] is a different button
+                    raise IndexError(i)
+                a = actions[i]
             except (ValueError, IndexError):
                 return fail("That button no longer exists.")
+            if not isinstance(a, dict) or not a.get("cmd"):
+                return fail("That button has no command in tools.json.")
             cwd = HOME
             if a.get("dir"):
                 cwd, err = resolve_dir(f.get("dir"), f.get("dir_custom"))

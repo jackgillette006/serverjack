@@ -166,6 +166,15 @@ Then test each of the three states. The easiest way to see all three is on a mac
 4. Put your own login back, restart, and confirm a session opens again.
 5. Optional, with a second person on the tailnet: have them open the URL from
    their own device and confirm they get the 403 page, not a shell.
+6. With the wrong login from step 2 set, from any tailnet device send the
+   header yourself, naming the allowed login:
+   `curl -s -o /dev/null -w '%{http_code}\n' -H 'Tailscale-User-Login: <the allowed login>' https://<host>/`.
+   It must still be **403**. The allow-list rests on `tailscale serve`
+   replacing a `Tailscale-User-Login` the client sent with the real one;
+   serverjack cannot tell the two apart, and no automated test runs a real
+   `tailscale serve`. Last confirmed against Tailscale 1.104.5 (2026-12-10),
+   which also overwrites a client's `X-Forwarded-Host`. Repeat after a major
+   Tailscale upgrade.
 
 ## Host validation and the terminal proxy
 

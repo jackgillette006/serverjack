@@ -49,8 +49,11 @@ Out of scope, on purpose:
 - The terminal is ttyd's xterm.js. Its color theme is generated from the app
   tokens (`bin/serverjack`'s `_term_theme()`, see `docs/design/DESIGN.md`'s
   "Terminal theme" section) -- change `TOKENS`, not the terminal.
-- Real-browser tests live in `tests/`. `bash tests/run.sh` needs docker and
-  nothing else -- it starts its own serverjack and ttyd. Keep the selectors
+- Real-browser tests live in `tests/`. `bash tests/run.sh` needs docker (for
+  the browsers) plus `tmux`, `python3`, `curl` and a `ttyd` on `PATH` -- it
+  starts its own serverjack and ttyd on the host, so no real install has to
+  be running. `bash scripts/fetch-ttyd.sh ~/.local/bin/ttyd` installs the
+  pinned ttyd CI uses. Keep the selectors
   those tests use, or update the tests with the change.
   `docs/MANUAL-TESTS.md` covers what only a real phone can prove.
 - Run `bash install.sh` after pulling; it is idempotent.
@@ -67,8 +70,8 @@ Out of scope, on purpose:
 2. Keep the change focused and update the README when commands, configuration,
    or security assumptions change. Add an entry under `Unreleased` in
    [CHANGELOG.md](CHANGELOG.md) for anything user-facing.
-3. Run `bash tests/run.sh` (needs Docker; it starts its own serverjack and
-   ttyd, nothing else has to be running — this also runs
+3. Run `bash tests/run.sh` (needs Docker, tmux and ttyd; it starts its own
+   serverjack and ttyd, nothing else has to be running — this also runs
    `tests/managed-install.sh` and `tests/guided-install.sh` unless `CI` is
    set in the environment, in which case both are skipped by default (they
    need `--privileged` docker-in-docker with real systemd, which CI runners
