@@ -46,6 +46,10 @@ with one exception: a `SERVERJACK_TERM` set to `/healthz`, `/api/status` or
   guided setup then turns away.
 - `serverjack-bootstrap.sh` no longer mistakes an unrelated
   `ttyd.service` unit of your own for a legacy tmux-web install.
+- Four `command | grep -q` checks in the installer, the bootstrap, the
+  launcher and `fetch-ttyd.sh` could, rarely, read a match as a miss under
+  `pipefail` (grep exits at the first match and the writer dies of SIGPIPE).
+  They no longer use a pipe.
 - Docs: the README badge says Python 3.9+ (the real floor), and the test
   instructions list what `tests/run.sh` needs on the host (tmux, ttyd).
 

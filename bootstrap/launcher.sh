@@ -134,7 +134,7 @@ have_tty() {
 verify_bootstrap() {
   local tmp=$1
   [ -s "$tmp" ] || fail "downloaded file is empty"
-  head -n1 "$tmp" | grep -qx '#!/usr/bin/env bash' \
+  grep -qx '#!/usr/bin/env bash' <<<"$(head -n1 "$tmp")" \
     || fail "downloaded file does not look like the bootstrap (bad first line -- got an HTML error page instead?)"
   grep -qx '# SERVERJACK-BOOTSTRAP-EOF -- do not remove: bootstrap/launcher.sh (and the' "$tmp" \
     || fail "downloaded file looks truncated (missing its end-of-file marker)"

@@ -36,7 +36,7 @@ case "$arch" in
   *) echo "fetch-ttyd.sh: unsupported arch $arch -- install ttyd $TTYD_VER yourself at $out" >&2; exit 1 ;;
 esac
 
-if "$out" --version 2>/dev/null | grep -q "$TTYD_VER"; then
+if grep -q "$TTYD_VER" <<<"$("$out" --version 2>/dev/null)"; then
   echo "fetch-ttyd.sh: $out is already ttyd $TTYD_VER" >&2
   exit 0
 fi
