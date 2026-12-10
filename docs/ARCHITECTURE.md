@@ -96,7 +96,12 @@ default, plus `SERVERJACK_TRUST_IDENTITY_UIDS`). Every other allowed peer —
 our own account, a `SERVERJACK_TRUST_UIDS` proxy — could set that header
 itself, so for them it's treated as absent, not merely unverified: being
 allowed to *connect* and being trusted to *vouch for an identity* are
-separate sets.
+separate sets. What this cannot check is the header's origin *within* a
+trusted peer's connection: a tailnet client's own `Tailscale-User-Login`
+arrives over the same root-owned connection as the one `tailscale serve`
+sets. The boundary therefore depends on `tailscale serve` overwriting the
+client's copy, which it does (see `docs/MANUAL-TESTS.md`, Identity, step 6)
+and which any other proxy in that position must be configured to do.
 
 **`SERVERJACK_ALLOW`.** When set (comma-separated, lowercased logins),
 `identity_ok()` requires the trusted header to match for every request,
@@ -119,7 +124,7 @@ a rendered page.
 
 **CSRF (`same_site()`).** `do_POST` calls this before touching the body. It
 prefers `Sec-Fetch-Site` (`same-origin`/`none` pass); falls back to
-comparing `Origin`'s host against `Host`/`X-Forwarded-Host`; with **neither**
+comparing `Origin`'s host against `Host` (or an `X-Forwarded-Host` that names a host this instance answers to); with **neither**
 header, it refuses outright — a deliberate "assume nothing," since every
 current browser sends one or the other on a form POST.
 

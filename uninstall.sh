@@ -102,8 +102,8 @@ if command -v tailscale >/dev/null 2>&1; then
     # (A11) -- ONE implementation, shared with bin/serverjack-ctl's
     # remove_units_and_serve_route() and bin/serverjack-setup, instead of
     # three drifting copies of the same parsing and removal logic.
-    remove_owned_mapping "https=$https path=/" "$serve_status" "$https" / "${own_backends[@]}"
-    remove_owned_mapping "https=$https path=$mount" "$serve_status" "$https" "$mount" "${own_backends[@]}"
+    remove_owned_mapping "https=$https path=/" "$serve_status" "$https" / "${own_backends[@]}" || routes_left=1
+    remove_owned_mapping "https=$https path=$mount" "$serve_status" "$https" "$mount" "${own_backends[@]}" || routes_left=1
   fi
 fi
 # Not part of "your data" this deliberately keeps (env, shortcuts.json,
@@ -116,4 +116,11 @@ fi
 # the other half of this fix (finding 15).
 rm -f "$HOME/.config/serverjack/install-path"
 
-echo "removed. tmux sessions were not touched."
+if (( ${routes_left:-0} )); then
+  # remove_owned_mapping() already said which mapping and why. Not a failure
+  # of the uninstall (a foreign backend on the same listener is meant to
+  # stay), but "removed." alone must not read as "nothing is published".
+  echo "removed, except the tailscale serve mapping named above. tmux sessions were not touched."
+else
+  echo "removed. tmux sessions were not touched."
+fi

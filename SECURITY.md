@@ -12,7 +12,7 @@ Only the latest release and current `main` receive fixes.
 
 ## Report a vulnerability privately
 
-Use **Security → Advisories → Report a vulnerability** in this repository when
+Use [**Security → Advisories → Report a vulnerability**](https://github.com/jackgillette006/serverjack/security/advisories/new) in this repository when
 private vulnerability reporting is available. Include the affected version or
 commit, prerequisites, impact, and the smallest reproduction you can provide.
 

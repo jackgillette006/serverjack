@@ -610,7 +610,9 @@ install_tailscale() {
     echo "Not installing. Install it yourself later: curl -fsSL https://tailscale.com/install.sh | sh" >&2
     return 1
   fi
-  curl -fsSL https://tailscale.com/install.sh | sh
+  # The printed commands above stay the vendor's documented one-liner; what
+  # actually runs also refuses a redirect off HTTPS, as every other fetch here.
+  curl -fsSL --proto '=https' --proto-redir '=https' https://tailscale.com/install.sh | sh
 }
 
 # Runs `sudo tailscale up` in the background so its login URL (printed to

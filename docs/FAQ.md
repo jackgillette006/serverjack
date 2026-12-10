@@ -85,7 +85,7 @@ accounts share the machine (`--unix` instead of a shared port); and the
 two one-time root steps below, which it runs for you instead of only
 printing.
 
-Root is needed for exactly three things, every one of them offered with the
+Root is needed for a short, fixed list of things, every one of them offered with the
 exact command shown first and run only on your explicit yes:
 
 - **Missing packages**, via `sudo apt-get install -y <names>` — never

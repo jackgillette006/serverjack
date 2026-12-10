@@ -190,6 +190,81 @@ class HostAllowedTests(unittest.TestCase):
         self.assertFalse(mod.host_allowed("definitely-not-a-real-host.invalid"))
         self.assertFalse(mod.host_allowed(""))   # HTTP/1.1 requires a Host
 
+    def test_a_failed_lookup_is_retried_later(self):
+        """The tailnet name must still be learned after an unknown Host
+        arrived while `tailscale` had no answer: the one refresh used to be
+        spent on that first miss, leaving the machine's own tailnet URL at
+        421 until a restart."""
+        saved = (set(mod.ALLOWED_HOSTS), mod._hosts_refreshed, mod._hosts_tried)
+        try:
+            mod._hosts_refreshed, mod._hosts_tried = False, 0.0
+            with mock.patch.object(mod, "self_dns_name", return_value="") as look:
+                self.assertFalse(mod.host_allowed("box.tail0.ts.net"))
+                self.assertFalse(mod.host_allowed("box.tail0.ts.net"))
+                self.assertEqual(look.call_count, 1)     # not one lookup per request
+            mod._hosts_tried -= mod.HOSTS_RETRY_S + 1
+            with mock.patch.object(mod, "self_dns_name", return_value="box.tail0.ts.net"):
+                self.assertTrue(mod.host_allowed("box.tail0.ts.net"))
+                self.assertTrue(mod.host_allowed("box"))
+            self.assertTrue(mod._hosts_refreshed)
+        finally:
+            mod.ALLOWED_HOSTS.clear()
+            mod.ALLOWED_HOSTS.update(saved[0])
+            mod._hosts_refreshed, mod._hosts_tried = saved[1], saved[2]
+
+
+class SameSiteTests(unittest.TestCase):
+    """The no-Sec-Fetch-Site fallback of Handler.same_site()."""
+
+    def check(self, **headers):
+        stub = mock.Mock()
+        stub.headers = FakeHeaders(**{k.replace("_", "-"): v for k, v in headers.items()})
+        return mod.Handler.same_site(stub)
+
+    def test_origin_must_match_host(self):
+        self.assertTrue(self.check(Host="localhost:7680", Origin="http://localhost:7680"))
+        self.assertFalse(self.check(Host="localhost", Origin="http://evil.example"))
+
+    def test_a_forwarded_host_the_client_made_up_is_not_believed(self):
+        self.assertFalse(self.check(Host="localhost", Origin="http://evil.example",
+                                    X_Forwarded_Host="evil.example"))
+
+    def test_a_forwarded_host_this_instance_answers_to_counts(self):
+        self.assertTrue(self.check(Host="127.0.0.1:7680", Origin="https://localhost",
+                                   X_Forwarded_Host="localhost"))
+
+    def test_neither_header_is_refused(self):
+        self.assertFalse(self.check(Host="localhost"))
+
+
+class MalformedInputTests(unittest.TestCase):
+    """Hand-edited files and a missing tmux answer as "nothing there", never
+    as a traceback on every page load."""
+
+    def test_json_of_the_wrong_shape_is_an_empty_list(self):
+        for path, load in ((mod.SHORTCUTS_FILE, mod.load_shortcuts),
+                           (mod.AUTOSTART_FILE, mod.load_autostart)):
+            for text in ("null", "7", "true", '{"id": "a", "cmd": "b"}', '"x"'):
+                with open(path, "w") as f:
+                    f.write(text)
+                try:
+                    self.assertEqual(load(), [], (path, text))
+                finally:
+                    os.unlink(path)
+
+    def test_missing_tmux_is_a_failed_command(self):
+        with mock.patch.object(mod, "PATH_ENV", "/nonexistent-sj-dir"), \
+             mock.patch.dict(os.environ, {"PATH": "/nonexistent-sj-dir"}):
+            r = mod.tmux("list-sessions")
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn("tmux", r.stderr)
+            with self.assertRaises(subprocess.CalledProcessError):
+                mod.tmux("list-sessions", check=True)
+
+    def test_nul_in_a_directory_search_finds_nothing(self):
+        self.assertEqual(mod._dir_search_path("\0/"), ([], False))
+
+
 
 class SafeDirTests(unittest.TestCase):
     def test_fixes_loose_mode(self):
