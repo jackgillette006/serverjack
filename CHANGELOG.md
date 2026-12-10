@@ -7,6 +7,13 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## Unreleased
 
+## 1.6.1 - 2026-12-10
+
+A maintenance release from a full review of the code, the installer and the
+docs. Nothing in the UI changes. **Upgrading from 1.6.0** needs nothing,
+with one exception: a `SERVERJACK_TERM` set to `/healthz`, `/api/status` or
+`/api` is now refused at startup.
+
 ### Fixed
 
 - The machine's own tailnet address no longer answers `421 unknown Host`
