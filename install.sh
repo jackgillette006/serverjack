@@ -210,7 +210,7 @@ tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 # here -- .github/workflows/ci.yml calls the same one, so CI tests against
 # the exact ttyd a real install gets, never a package archive's own version.
 bash "$REPO/scripts/fetch-ttyd.sh" "$BIN/ttyd"
-if ! "$BIN/fzf" --version 2>/dev/null | grep -q "^$FZF_VER"; then
+if ! grep -q "^$FZF_VER" <<<"$("$BIN/fzf" --version 2>/dev/null)"; then
   say "Installing fzf $FZF_VER -> $BIN/fzf"
   base=https://github.com/junegunn/fzf/releases/download/v$FZF_VER
   fetch -o "$tmp/$fzf_asset" "$base/$fzf_asset"

@@ -271,7 +271,7 @@ check_legacy_and_port_clash() {  # $@ = the raw arguments this bootstrap was cal
   # happening (finding 2's own resume scenario tripped this). Same
   # exemption install.sh's later, definitive port check uses.
   if ! systemctl --user is-active --quiet serverjack serverjack-ttyd 2>/dev/null \
-      && ss -ltn 2>/dev/null | grep -q ":$port "; then
+      && grep -q ":$port " <<<"$(ss -ltn 2>/dev/null)"; then
     {
       echo "Port $port already has something listening on it (checked before"
       echo "writing anything)."
